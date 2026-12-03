@@ -307,6 +307,144 @@ class FeedParserTest {
     }
 
     @Test
+    fun readsWhatALinuxObserverShowsAboutAComputer() {
+        val raw = checkNotNull(javaClass.classLoader?.getResource("linux-detail-feed.json")).readText()
+        val feed = parser.parse(raw)
+        val desk = feed.hosts.single()
+
+        assertEquals(42.0, desk.cpuPercent ?: -1.0, 0.0)
+        assertEquals(8, desk.cpuCount)
+        assertEquals(53.0, desk.cpuTemperatureCelsius ?: -1.0, 0.0)
+        assertEquals(10.0, desk.swapPercent ?: -1.0, 0.0)
+        assertEquals(86_400L, desk.uptimeSeconds)
+        assertEquals("7.3.6-11-omarchy", desk.kernel)
+        assertEquals("x86_64", desk.architecture)
+        assertEquals(14L * 1024 * 1024 * 1024, desk.memoryUsedBytes)
+        assertEquals(96.0, desk.batteryPercent ?: -1.0, 0.0)
+        assertEquals("not charging", desk.batteryState)
+        assertEquals(41.0, desk.batteryTemperatureCelsius ?: -1.0, 0.0)
+        assertEquals("2400 rpm", desk.fan)
+        assertEquals("wlan0", desk.networkInterface)
+        assertEquals(true, desk.networkWireless)
+        assertEquals("2.1.330", desk.claudeCliVersion)
+        assertEquals(1, desk.failedUnitCount)
+        assertEquals(listOf("backup.service"), desk.failedUnits)
+        assertEquals(24, desk.availability.size)
+        assertEquals(1.0, desk.availability.last() ?: -1.0, 0.0)
+
+        val presence = checkNotNull(desk.presence)
+        assertEquals("Desktop unlocked", presence.summary)
+        assertTrue(presence.inUse)
+        assertEquals(listOf("Hyprland", "Sunshine stream", "SSH terminal"), presence.rows.map(PresenceRow::title))
+        assertEquals(listOf(true, false, true), presence.rows.map(PresenceRow::active))
+
+        assertEquals(listOf("CPU" to "ok", "Memory" to "warning"), desk.pressure.map { it.name to it.level })
+        assertEquals(5.5, desk.pressure[1].percent ?: -1.0, 0.0)
+        assertEquals(listOf("/", "/run/media/[user]/Backup", "/tmp"), desk.storage.map(StorageVolume::mount))
+        assertEquals(listOf(false, false, true), desk.storage.map(StorageVolume::memory))
+        assertEquals(ProgramUse("brave", percent = 38.5, count = 12), desk.topCpu.first())
+        assertEquals(ProgramUse("brave", bytes = 3L * 1024 * 1024 * 1024, count = 12), desk.topMemory.single())
+
+        val stability = checkNotNull(desk.stability)
+        assertEquals(3, stability.crashCount)
+        assertTrue(stability.crashAlert)
+        assertEquals(listOf("agy" to 2, "adb" to 1), stability.crashes.map { it.name to it.count })
+        assertEquals(1, stability.oomKills)
+        assertEquals(500, stability.loggedErrors)
+        assertTrue(stability.loggedErrorsCapped)
+
+        assertEquals(listOf("cli", "claude", "agy", "tailscale"), desk.applications.map(HostApplication::kind))
+        val claude = desk.applications[1]
+        assertEquals("Claude CLI", claude.name)
+        assertEquals("stuck", claude.tone)
+        assertEquals("2.1.331", claude.latest)
+
+        val update = feed.linuxUpdates.single()
+        assertEquals(listOf("linux", "chromium 131.0.6778.85-1"), update.packages)
+        assertEquals("python312 3.12.16-1 → 3.12.16-2", update.held.single().change)
+        assertEquals("Restart required: the kernel was updated", update.restartDetail)
+    }
+
+    @Test
+    fun readsAgentsWebsitesSoftwareAndRunningJobs() {
+        val raw = checkNotNull(javaClass.classLoader?.getResource("linux-detail-feed.json")).readText()
+        val feed = parser.parse(raw)
+
+        assertEquals(listOf("claude", "codex"), feed.agents.map(AgentQuota::id))
+        val claude = feed.agents.first()
+        assertEquals("Max 5x \$100", claude.plan)
+        assertEquals(76, claude.remainingPercent)
+        assertEquals(listOf("5h" to 76, "weekly" to 96), claude.windows.map { it.label to it.remainingPercent })
+        assertEquals(Instant.parse("2026-11-18T15:08:40Z"), claude.windows.first().resetAt)
+        assertFalse(claude.renewalEnds)
+        val codex = feed.agents[1]
+        assertEquals("error", codex.state)
+        assertEquals("Token expired", codex.stale)
+
+        val site = feed.sites.single()
+        assertEquals("Shop", site.name)
+        assertEquals("stale", site.state)
+        assertEquals(412, site.productCount)
+
+        val software = checkNotNull(feed.software)
+        assertEquals("2 updates are not happening", software.headline)
+        assertEquals("attention", software.tone)
+        assertEquals(2, software.stuck)
+        assertEquals(listOf("Claude CLI", "Antigravity CLI"), software.stuckGroups.map(SoftwareGroup::name))
+        assertEquals(listOf("Desk"), software.stuckGroups.first().hosts)
+        assertEquals("Linux packages", software.readyGroups.single().name)
+        assertEquals("Claude CLI 2.1.330", software.recent.single().title)
+
+        val job = feed.jobs.single()
+        assertEquals("desk", job.hostId)
+        assertEquals("Claude CLI", job.name)
+        assertEquals(true, feed.automaticUpdates)
+        assertEquals(60, feed.checkIntervalSeconds)
+    }
+
+    @Test
+    fun anOlderFeedLeavesTheNewPartsEmptyAndDropsNonsense() {
+        val raw = checkNotNull(javaClass.classLoader?.getResource("demo-feed.json")).readText()
+        val older = parser.parse(raw)
+        assertTrue(older.agents.isEmpty())
+        assertTrue(older.sites.isEmpty())
+        assertEquals(null, older.software)
+        assertTrue(older.jobs.isEmpty())
+        assertEquals(null, older.hosts.first().presence)
+        assertTrue(older.hosts.first().applications.isEmpty())
+
+        val odd = parser.parse(
+            """{
+              "schemaVersion": 1,
+              "generatedAt": "2026-01-01T00:00:00Z",
+              "hosts": [{
+                "id": "odd", "name": "Odd", "state": "online",
+                "cpuPercent": 140, "memoryUsedBytes": -5, "uptimeSeconds": "long",
+                "availability": [1, null, "x", 3],
+                "storage": [{"mount": "/", "percent": 250}, {"percent": 10}],
+                "topCpu": [{"name": "nothing"}],
+                "pressure": [{"name": "CPU", "percent": 3, "level": "purple"}],
+                "applications": [{"name": "No kind"}]
+              }],
+              "agents": [{"name": "No id"}, {"id": "x", "windows": [{"label": "weekly"}, {"label": "5h", "remainingPercent": 400}]}],
+              "software": {"counts": {"stuck": 1}}
+            }""",
+        )
+        val host = odd.hosts.single()
+        assertEquals(null, host.cpuPercent)
+        assertEquals(null, host.memoryUsedBytes)
+        assertEquals(null, host.uptimeSeconds)
+        assertEquals(listOf(1.0, null, null, 1.0), host.availability)
+        assertTrue(host.storage.isEmpty())
+        assertTrue(host.topCpu.isEmpty())
+        assertEquals("ok", host.pressure.single().level)
+        assertTrue(host.applications.isEmpty())
+        assertEquals("x", odd.agents.single().id)
+        assertTrue(odd.agents.single().windows.isEmpty())
+        assertEquals(null, odd.software)
+    }
+
+    @Test
     fun rejectsUnsupportedOrMalformedFeeds() {
         assertThrows(FeedParseException::class.java) {
             parser.parse("""{"schemaVersion":2,"generatedAt":"2026-01-01T00:00:00Z"}""")

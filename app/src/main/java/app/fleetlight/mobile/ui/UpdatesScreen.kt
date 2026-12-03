@@ -60,6 +60,12 @@ internal fun UpdatesScreen(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (feed.jobs.isNotEmpty()) {
+            item { RunningJobsCard(feed.jobs) }
+        }
+        feed.software?.let { software ->
+            item { SoftwareSummaryCard(software, feed.automaticUpdates) }
+        }
         item { UpdateCheckCard(state, onCheckForUpdates) }
         state.activeJob?.let { job ->
             item { JobProgressCard(job, state.jobError, onDismissJob) }
@@ -790,12 +796,34 @@ internal fun UpdateCard(update: LinuxUpdate) {
                 if (update.restartRequired) SummaryChip("restart", 1, MaterialTheme.colorScheme.tertiaryContainer)
             }
             update.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            update.restartDetail?.takeIf { update.restartRequired }?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+            }
+            if (update.packages.isNotEmpty()) {
+                Text(
+                    update.packages.take(UPDATE_CARD_PACKAGES).joinToString(", ") +
+                        if (update.availableCount > UPDATE_CARD_PACKAGES) " and ${update.availableCount - UPDATE_CARD_PACKAGES} more" else "",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            update.held.forEach { held ->
+                Text(
+                    "${held.change} is held back" + (held.reason?.let { ": $it" } ?: ""),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             update.checkedAt?.let {
                 Text("Checked ${relativeTime(it)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
 }
+
+private const val UPDATE_CARD_PACKAGES = 12
 
 internal fun linuxUpdateStateLabel(state: String): String = when (
     state.trim().lowercase().replace("-", "").replace("_", "")

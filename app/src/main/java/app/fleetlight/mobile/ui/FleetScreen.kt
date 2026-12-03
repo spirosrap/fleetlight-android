@@ -68,8 +68,11 @@ import androidx.compose.ui.unit.dp
 import app.fleetlight.mobile.data.CodexDesktopAppState
 import app.fleetlight.mobile.data.ControlAction
 import app.fleetlight.mobile.data.FleetHost
+import app.fleetlight.mobile.data.FleetIncident
 import app.fleetlight.mobile.data.FleetSummary
 import app.fleetlight.mobile.data.HostState
+import app.fleetlight.mobile.data.LinuxUpdate
+import app.fleetlight.mobile.data.RunningJob
 import app.fleetlight.mobile.data.ObserverDisagreement
 import app.fleetlight.mobile.data.eligibleFor
 import java.time.Instant
@@ -128,6 +131,28 @@ internal fun hostIssueLine(host: FleetHost): String {
     val specific = (serviceReasons + warningReasons).distinct()
     val parts = if (specific.isNotEmpty()) specific + listOfNotNull(host.detail) else host.issueTypes + listOfNotNull(host.detail)
     return parts.distinct().joinToString(" · ")
+}
+
+/**
+ * The line under a machine's figures: an update in progress first, then what is wrong, and for a machine with
+ * nothing wrong who is using it and how busy it is.
+ */
+internal fun hostCardLine(host: FleetHost, job: RunningJob? = null): String {
+    if (job != null) {
+        val what = if (job.kind == "restart") "Restarting" else "Updating ${job.name}"
+        return listOfNotNull(what, job.phase).joinToString(" · ")
+    }
+    val healthy = host.state == HostState.ONLINE && host.warnings.isEmpty() &&
+        host.services.none { it.state.trim().lowercase() !in HEALTHY_SERVICE_STATES }
+    val footnote = hostFootnote(host)
+    return if (healthy && host.issueTypes.isEmpty() && footnote.isNotBlank()) footnote else hostIssueLine(host)
+}
+
+@Composable
+internal fun temperatureColor(celsius: Double): Color = when {
+    celsius >= 90.0 -> MaterialTheme.colorScheme.error
+    celsius >= 75.0 -> MaterialTheme.colorScheme.tertiary
+    else -> MaterialTheme.colorScheme.onSurface
 }
 
 internal fun hostMatchesQuery(host: FleetHost, query: String): Boolean {
@@ -256,6 +281,15 @@ internal fun FleetScreen(
                     onRecheckFleet = { onRecheckHosts(recheckTargets.map { it.hostId }) },
                 )
             }
+            if (feed.jobs.isNotEmpty()) {
+                item { RunningJobsCard(feed.jobs) }
+            }
+            if (feed.agents.isNotEmpty()) {
+                item { AgentQuotaCard(feed.agents, feed.observer.name) }
+            }
+            if (feed.sites.isNotEmpty()) {
+                item { SitesCard(feed.sites) }
+            }
             state.controlError?.let { message ->
                 item { ControlMessageCard(message, error = true) }
             }
@@ -300,6 +334,7 @@ internal fun FleetScreen(
                         recheckEnabled = state.controlJobReady && capability?.eligibleFor(ControlAction.REFRESH_HOSTS) == true,
                         onRecheck = { onRecheckHosts(listOf(host.id)) },
                         disagreements = state.observerDisagreements[host.id].orEmpty(),
+                        job = feed.jobs.firstOrNull { it.hostId == host.id },
                         reorder = if (reordering) {
                             ReorderControls(
                                 canMoveUp = index > 0,
@@ -552,6 +587,7 @@ internal fun HostCard(
     disagreements: List<ObserverDisagreement> = emptyList(),
     reorder: ReorderControls? = null,
     modifier: Modifier = Modifier,
+    job: RunningJob? = null,
 ) {
     val color = stateColor(host.state)
     FleetCard(
@@ -597,16 +633,21 @@ internal fun HostCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    val hasMetrics = host.diskPercent != null || host.memoryPercent != null || host.loadAverage != null || host.restartRequired
+                    val hasMetrics = host.cpuPercent != null || host.diskPercent != null || host.memoryPercent != null ||
+                        host.loadAverage != null || host.restartRequired
                     if (hasMetrics) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            host.diskPercent?.let { MiniMetric("Disk", "${it.roundToInt()}%", usageColor(it)) }
+                            host.cpuPercent?.let { MiniMetric("CPU", "${it.roundToInt()}%", usageColor(it)) }
                             host.memoryPercent?.let { MiniMetric("Mem", "${it.roundToInt()}%", usageColor(it)) }
-                            host.loadAverage?.let { MiniMetric("Load", formatDecimal(it)) }
+                            host.diskPercent?.let { MiniMetric("Disk", "${it.roundToInt()}%", usageColor(it)) }
+                            host.cpuTemperatureCelsius?.let { MiniMetric("Temp", "${it.roundToInt()}°", temperatureColor(it)) }
+                            host.batteryPercent?.let { MiniMetric("Bat", "${it.roundToInt()}%") }
+                            // An observer that reports CPU use says the load in the line below instead.
+                            if (host.cpuPercent == null) host.loadAverage?.let { MiniMetric("Load", formatDecimal(it)) }
                             if (host.restartRequired) MiniMetric("Restart", "required", MaterialTheme.colorScheme.tertiary)
                         }
                     }
-                    val issueLine = hostIssueLine(host)
+                    val issueLine = hostCardLine(host, job)
                     if (issueLine.isNotBlank()) {
                         Text(
                             issueLine,
@@ -615,6 +656,9 @@ internal fun HostCard(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
+                    }
+                    if (host.availability.any { it != null }) {
+                        AvailabilityStrip(host.availability, height = 4.dp)
                     }
                     if (disagreements.isNotEmpty()) {
                         StatusPill(
@@ -658,6 +702,9 @@ internal fun HostDetail(
     modifier: Modifier = Modifier,
     disagreements: List<ObserverDisagreement> = emptyList(),
     chosenObserverName: String? = null,
+    linuxUpdate: LinuxUpdate? = null,
+    recentChanges: List<FleetIncident> = emptyList(),
+    job: RunningJob? = null,
 ) {
     val color = stateColor(host.state)
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -688,6 +735,23 @@ internal fun HostDetail(
             }
         }
         host.detail?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
+        val facts = buildList {
+            host.presence?.summary?.let(::add)
+            host.uptimeSeconds?.let { add("up ${formatSpan(it)}") }
+            host.kernel?.let { add(if (host.isLinux) "Linux $it" else it) }
+            host.architecture?.let(::add)
+            host.networkInterface?.let { add(if (host.networkWireless == true) "$it (wireless)" else it) }
+            batteryText(host)?.let { add("battery $it") }
+            host.fan?.let { add("fan ${it.lowercase()}") }
+        }
+        if (facts.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                facts.forEach { MiniMetric("", it) }
+            }
+        }
+        if (job != null) {
+            RunningJobsCard(listOf(job))
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (supportsRecheck) {
                 FilledTonalButton(onClick = onRecheck, enabled = recheckEnabled, modifier = Modifier.weight(1f)) {
@@ -744,6 +808,27 @@ internal fun HostDetail(
                 }
             }
         }
+        if (host.warnings.isNotEmpty()) {
+            DetailSection("Warnings") {
+                host.warnings.forEach { warning ->
+                    Row(verticalAlignment = Alignment.Top) {
+                        Icon(
+                            Icons.Outlined.WarningAmber,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(warning.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            warning.detail?.let {
+                                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+            }
+        }
         val connectivity = buildList {
             host.pingMs?.let { add(Triple("Ping", "${it.roundToInt()} ms", null)) }
             host.jitterMs?.let { add(Triple("Jitter", "${formatDecimal(it)} ms", null)) }
@@ -755,24 +840,81 @@ internal fun HostDetail(
         if (connectivity.isNotEmpty()) {
             DetailSection("Connectivity") { TileGrid(connectivity) }
         }
-        val hasResources = host.diskPercent != null || host.memoryPercent != null || host.loadAverage != null || host.bootDescription != null
+        val hasResources = host.cpuPercent != null || host.diskPercent != null || host.memoryPercent != null ||
+            host.loadAverage != null || host.bootDescription != null
         if (hasResources) {
             DetailSection("Resources") {
-                host.diskPercent?.let { UsageBar("Disk used", it) }
-                host.memoryPercent?.let { UsageBar("Memory used", it) }
+                host.cpuPercent?.let { percent ->
+                    UsageBarWithNote("CPU in use", percent, host.cpuCount?.let { "$it processors" })
+                }
+                host.memoryPercent?.let { percent ->
+                    val used = host.memoryUsedBytes
+                    val total = host.memoryTotalBytes
+                    UsageBarWithNote(
+                        "Memory used",
+                        percent,
+                        if (used != null && total != null) "${formatBytes(used)} of ${formatBytes(total)}" else null,
+                    )
+                }
+                host.diskPercent?.let { percent ->
+                    val free = host.diskFreeBytes
+                    val total = host.diskTotalBytes
+                    UsageBarWithNote(
+                        "Root disk used",
+                        percent,
+                        if (free != null && total != null) "${formatBytes(free)} free of ${formatBytes(total)}" else null,
+                    )
+                }
+                host.swapPercent?.takeIf { (host.swapTotalBytes ?: 1L) > 0L }?.let { percent ->
+                    val used = host.swapUsedBytes
+                    val total = host.swapTotalBytes
+                    UsageBarWithNote(
+                        "Swap used",
+                        percent,
+                        if (used != null && total != null) "${formatBytes(used)} of ${formatBytes(total)}" else null,
+                    )
+                }
                 val tiles = buildList {
                     host.loadAverage?.let { add(Triple("Load average", formatDecimal(it), null)) }
-                    host.bootDescription?.let { add(Triple("Boot", it, null)) }
+                    host.cpuTemperatureCelsius?.let { add(Triple("Temperature", "${it.roundToInt()} °C", host.fan?.let { fan -> "fan ${fan.lowercase()}" })) }
+                    host.uptimeSeconds?.let { add(Triple("Uptime", formatSpan(it), host.bootDescription?.let { boot -> "since $boot" })) }
+                        ?: host.bootDescription?.let { add(Triple("Boot", it, null)) }
+                    batteryText(host)?.let { add(Triple("Battery", "${host.batteryPercent?.roundToInt()}%", listOfNotNull(host.batteryState, host.batteryTemperatureCelsius?.let { t -> "${t.roundToInt()} °C" }).joinToString(" · ").ifBlank { null })) }
+                    host.topProcess?.takeIf { host.topCpu.isEmpty() }?.let { add(Triple("Busiest program", it, null)) }
                 }
                 if (tiles.isNotEmpty()) TileGrid(tiles)
             }
         }
+        if (host.availability.any { it != null }) {
+            DetailSection("Last 24 hours") {
+                AvailabilityStrip(host.availability, height = 10.dp)
+                availabilityText(host.availability)?.let {
+                    Text(
+                        "$it · each bar is one hour, the newest on the right",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        host.presence?.takeIf { it.rows.isNotEmpty() }?.let { ActivitySection(it) }
+        if (host.pressure.isNotEmpty()) PressureSection(host.pressure)
+        if (host.storage.size > 1 || host.storage.any { it.memory }) StorageSection(host.storage)
+        if (host.topCpu.isNotEmpty() || host.topMemory.isNotEmpty()) ProgramsSection(host.topCpu, host.topMemory)
+        host.stability?.let { StabilitySection(it) }
+        if (host.applications.isNotEmpty()) ApplicationsSection(host.applications)
+        linuxUpdate?.takeIf { host.state == HostState.ONLINE || host.state == HostState.ATTENTION || host.state == HostState.SLOW }
+            ?.let { LinuxUpdateSection(it) }
         val software = buildList {
             host.operatingSystem?.let { add("System" to it) }
-            host.codexCliVersion?.let { add("Codex CLI" to it) }
+            val listed = host.applications.isNotEmpty()
+            host.kernel?.let { add("Kernel" to it) }
+            host.architecture?.let { add("Architecture" to it) }
+            host.codexCliVersion?.takeUnless { listed }?.let { add("Codex CLI" to it) }
+            host.claudeCliVersion?.takeUnless { listed }?.let { add("Claude CLI" to it) }
             host.fleetlightVersion?.let { add("Fleetlight" to it) }
             host.codexDesktopAppVersion
-                ?.takeUnless { host.effectiveDesktopAppState == CodexDesktopAppState.MISSING }
+                ?.takeUnless { listed || host.effectiveDesktopAppState == CodexDesktopAppState.MISSING }
                 ?.let { version ->
                     add(
                         "ChatGPT Desktop App" to listOfNotNull(
@@ -782,8 +924,8 @@ internal fun HostDetail(
                         ).joinToString(" · "),
                     )
                 }
-            host.desktopAppProviderLabel?.let { add("Desktop app provider" to it) }
-            when (host.effectiveDesktopAppState) {
+            host.desktopAppProviderLabel?.takeUnless { listed }?.let { add("Desktop app provider" to it) }
+            if (!listed) when (host.effectiveDesktopAppState) {
                 CodexDesktopAppState.UPDATE_AVAILABLE -> add(
                     "Desktop app update" to (host.codexDesktopAppAvailableVersion?.let { "$it available" } ?: "Available"),
                 )
@@ -793,11 +935,11 @@ internal fun HostDetail(
                 CodexDesktopAppState.UNAVAILABLE -> add("Desktop app update" to "Unavailable")
                 null -> if (host.hasDesktopAppMetadata) add("Desktop app update" to "Check required")
             }
-            host.codexDesktopAppCheckedAt?.let { add("Desktop app checked" to dateTime(it)) }
-            if (host.restartRequired) add("Restart" to "Required")
+            host.codexDesktopAppCheckedAt?.takeUnless { listed }?.let { add("Desktop app checked" to dateTime(it)) }
+            if (host.restartRequired && linuxUpdate == null) add("Restart" to "Required")
         }
         if (software.isNotEmpty()) {
-            DetailSection("Software") {
+            DetailSection(if (host.applications.isNotEmpty()) "System" else "Software") {
                 software.forEach { (label, value) ->
                     KeyValueRow(
                         label,
@@ -834,27 +976,17 @@ internal fun HostDetail(
                 }
             }
         }
-        if (host.warnings.isNotEmpty()) {
-            DetailSection("Warnings") {
-                host.warnings.forEach { warning ->
-                    Row(verticalAlignment = Alignment.Top) {
-                        Icon(
-                            Icons.Outlined.WarningAmber,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.tertiary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(10.dp))
-                        Column {
-                            Text(warning.title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                            warning.detail?.let {
-                                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
-                }
+        host.failedUnitCount?.let { count ->
+            DetailSection("Failed system units") {
+                DotRow(
+                    title = if (count == 0) "None" else host.failedUnits.joinToString(", ").ifBlank { "$count failed" },
+                    detail = if (count == 0) "systemd reports every unit healthy" else null,
+                    color = if (count == 0) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.tertiary,
+                    trailing = "$count",
+                )
             }
         }
+        if (recentChanges.isNotEmpty()) RecentChangesSection(recentChanges)
         host.checkedAt?.let {
             Text(
                 "Checked ${dateTime(it)} · ${relativeTime(it)}",
@@ -874,7 +1006,7 @@ private fun serviceStateColor(state: String): Color = when (state.trim().lowerca
 }
 
 @Composable
-private fun DetailSection(title: String, content: @Composable () -> Unit) {
+internal fun DetailSection(title: String, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Overline(title)
         content()
@@ -882,7 +1014,7 @@ private fun DetailSection(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun TileGrid(tiles: List<Triple<String, String, String?>>) {
+internal fun TileGrid(tiles: List<Triple<String, String, String?>>) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         tiles.chunked(2).forEach { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -1,6 +1,12 @@
 package app.fleetlight.mobile.ui
 
+import app.fleetlight.mobile.data.AgentQuota
 import app.fleetlight.mobile.data.FeedObserver
+import app.fleetlight.mobile.data.HostPresence
+import app.fleetlight.mobile.data.PressureRow
+import app.fleetlight.mobile.data.QuotaWindow
+import app.fleetlight.mobile.data.RunningJob
+import app.fleetlight.mobile.data.WatchedSite
 import app.fleetlight.mobile.data.FleetHost
 import app.fleetlight.mobile.data.FleetIncident
 import app.fleetlight.mobile.data.FleetSummary
@@ -25,6 +31,71 @@ class FleetScreenHelpersTest {
         FleetHost("c", "Charlie", "Linux", HostState.ONLINE, "online", pingMs = 5.0, health = 100, isPinned = true),
         FleetHost("d", "Delta", "macOS", HostState.SLOW, "slow", issueTypes = listOf("High latency"), pingMs = 120.0, health = 70),
     )
+
+    @Test
+    fun `a healthy machine's card says who is using it and how busy it is`() {
+        val quiet = FleetHost(
+            "desk", "Desk", "Linux", HostState.ONLINE, "online", detail = "Root disk 39% used",
+            loadAverage = 2.79, uptimeSeconds = 29_079, presence = HostPresence(summary = "Desktop unlocked", inUse = true),
+        )
+        assertEquals("Desktop unlocked · load 2.8 · up 8h 4m", hostCardLine(quiet))
+        // Without what a newer observer adds, the card keeps the line it always had.
+        assertEquals("Root disk 39% used", hostCardLine(FleetHost("old", "Old", "Linux", HostState.ONLINE, "online", detail = "Root disk 39% used")))
+        val pending = quiet.copy(issueTypes = listOf("updates"))
+        assertEquals("updates · Root disk 39% used", hostCardLine(pending))
+        val warned = quiet.copy(state = HostState.ATTENTION, warnings = listOf(HostWarning("alert", "Memory usage is high")))
+        assertEquals("Memory usage is high · Root disk 39% used", hostCardLine(warned))
+        assertEquals(
+            "Updating Claude CLI · Installing 2.1.331",
+            hostCardLine(warned, RunningJob("desk", "Desk", "claude", "Claude CLI", "Installing 2.1.331")),
+        )
+        assertEquals("Restarting · Waiting for it to come back", hostCardLine(quiet, RunningJob("desk", "Desk", "restart", "software", "Waiting for it to come back")))
+    }
+
+    @Test
+    fun `sizes spans and reset times read as the desktop app writes them`() {
+        assertEquals("512 B", formatBytes(512))
+        assertEquals("14.0 GB", formatBytes(14L * 1024 * 1024 * 1024))
+        assertEquals("952 GB", formatBytes(1_022_042_832_896))
+        assertEquals("1.5 MB", formatBytes(1_572_864))
+        assertEquals("3d 4h", formatSpan(3 * 86_400 + 4 * 3_600 + 59))
+        assertEquals("5h 12m", formatSpan(5 * 3_600 + 12 * 60))
+        assertEquals("42m", formatSpan(42 * 60 + 5))
+        assertEquals("under a minute", formatSpan(30))
+        val now = Instant.parse("2026-12-03T22:00:00Z")
+        assertEquals("resets in 4h 2m · Fri 02:02", resetText(Instant.parse("2026-12-04T02:02:00Z"), now, ZoneOffset.UTC))
+        assertEquals("resets in 4d 13h · Tue 8 Dec", resetText(Instant.parse("2026-12-08T11:42:00Z"), now, ZoneOffset.UTC))
+        assertEquals("reset due", resetText(Instant.parse("2026-12-03T21:00:00Z"), now, ZoneOffset.UTC))
+        assertEquals("Reached on 75.0% of checks", availabilityText(listOf(1.0, null, 0.5, null)))
+        assertEquals("Reached on every check", availabilityText(listOf(1.0, null, 1.0)))
+        // One missed check in a day is not every check, however it rounds.
+        assertEquals("Reached on 99.9% of checks", availabilityText(List(23) { 1.0 } + 0.99))
+        assertNull(availabilityText(listOf(null, null)))
+        assertTrue(pressureQuiet(PressureRow("Memory", 0.0, "Some waiting: 10 s 0.0% · 1 min 0.0% · 5 min 0.0% · all stalled 0.0% over 1 min")))
+        assertTrue(!pressureQuiet(PressureRow("CPU", 0.0, "Some waiting: 10 s 1.2% · 1 min 0.0% · 5 min 0.0%")))
+        assertTrue(!pressureQuiet(PressureRow("CPU", 2.5, "Some waiting: 10 s 0.0% · 1 min 2.5% · 5 min 0.0%")))
+        assertEquals("96% · not charging · 41 °C", batteryText(FleetHost("d", "D", batteryPercent = 96.0, batteryState = "not charging", batteryTemperatureCelsius = 40.6)))
+        assertNull(batteryText(FleetHost("d", "D", batteryState = "full")))
+    }
+
+    @Test
+    fun `an agent's plan and trouble are named in one line each`() {
+        val claude = AgentQuota("claude", "Claude", "ok", plan = "Max 5x", remainingPercent = 76)
+        assertEquals("Max 5x", agentPlanLine(claude))
+        assertNull(agentTrouble(claude))
+        assertNull(agentPlanLine(AgentQuota("cursor", "Cursor", "ok")))
+        assertEquals("Showing the last reading · Token expired", agentTrouble(claude.copy(stale = "Token expired")))
+        assertEquals("Sign in again", agentTrouble(AgentQuota("codex", "Codex", "error", detail = "Sign in again")))
+        assertEquals("Not available", agentTrouble(AgentQuota("codex", "Codex", "checking")))
+        assertEquals("Update on the way", applicationToneLabel("ready"))
+        assertEquals("Not updating", applicationToneLabel("stuck"))
+        assertEquals("Not checked", applicationToneLabel("something new"))
+        val windows = listOf(QuotaWindow("5h", 64), QuotaWindow("weekly", 95), QuotaWindow("weekly Fable", 90))
+        assertEquals("5h", tightestWindow(claude.copy(windows = windows))?.label)
+        assertNull(tightestWindow(claude))
+        assertEquals("Updated 51m ago", siteDetail(WatchedSite("shop", "Shop", "ok", detail = "Shop updated 51m ago")))
+        assertEquals("Could not be reached", siteDetail(WatchedSite("shop", "Shop", "unavailable", detail = "Could not be reached")))
+    }
 
     @Test
     fun `issue line names degraded services before generic issue types`() {

@@ -13,6 +13,8 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import kotlin.math.roundToInt
 
 class FeedParseException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
@@ -46,6 +48,12 @@ class FeedParser(
             incidents = root.array("incidents").mapIndexedNotNull(::parseIncident),
             metrics = root.array("metrics").mapIndexedNotNull(::parseMetric),
             timingComparisons = root.array("timingComparisons").mapNotNull(::parseTimingComparison),
+            agents = root.array("agents").mapNotNull(::parseAgent),
+            sites = root.array("sites").mapNotNull(::parseSite),
+            software = root.obj("software")?.let(::parseSoftware),
+            jobs = root.array("jobs").mapNotNull(::parseJob),
+            automaticUpdates = root.bool("automaticUpdates"),
+            checkIntervalSeconds = root.int("checkIntervalSeconds")?.takeIf { it > 0 },
         ).withReconciledLinuxReachability().withDerivedSummary()
     }
 
@@ -128,6 +136,39 @@ class FeedParser(
             },
             codexDesktopAppCheckedAt = value.instant("codexDesktopAppCheckedAt"),
             isPinned = value.bool("isPinned", "pinned") ?: false,
+            claudeCliVersion = value.string("claudeCliVersion", "claudeVersion"),
+            cpuPercent = value.percent("cpuPercent"),
+            cpuCount = value.int("cpuCount", "cpus")?.takeIf { it > 0 },
+            cpuTemperatureCelsius = value.double("cpuTemperatureCelsius"),
+            swapPercent = value.percent("swapPercent"),
+            uptimeSeconds = value.long("uptimeSeconds")?.takeIf { it >= 0 },
+            kernel = value.string("kernel"),
+            architecture = value.string("architecture"),
+            memoryUsedBytes = value.bytes("memoryUsedBytes"),
+            memoryTotalBytes = value.bytes("memoryTotalBytes"),
+            diskFreeBytes = value.bytes("diskFreeBytes"),
+            diskTotalBytes = value.bytes("diskTotalBytes"),
+            swapUsedBytes = value.bytes("swapUsedBytes"),
+            swapTotalBytes = value.bytes("swapTotalBytes"),
+            batteryPercent = value.percent("batteryPercent"),
+            batteryState = value.string("batteryState"),
+            batteryTemperatureCelsius = value.double("batteryTemperatureCelsius"),
+            fan = value.string("fan"),
+            networkInterface = value.string("networkInterface"),
+            networkWireless = value.bool("networkWireless"),
+            topProcess = value.string("topProcess"),
+            failedUnitCount = value.int("failedUnitCount")?.takeIf { it >= 0 },
+            failedUnits = value.stringArray("failedUnits"),
+            presence = value.obj("presence")?.let(::parsePresence),
+            pressure = value.array("pressure").mapNotNull(::parsePressure),
+            storage = value.array("storage").mapNotNull(::parseVolume),
+            topCpu = value.array("topCpu").mapNotNull(::parseProgram),
+            topMemory = value.array("topMemory").mapNotNull(::parseProgram),
+            stability = value.obj("stability")?.let(::parseStability),
+            applications = value.array("applications").mapNotNull(::parseApplication),
+            availability = value.array("availability").map { element ->
+                (element as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0)
+            },
         )
     }
 
@@ -146,6 +187,12 @@ class FeedParser(
             flatpakCount = value.int("flatpakCount") ?: 0,
             restartRequired = value.bool("restartRequired", "rebootRequired") ?: false,
             checkedAt = value.instant("checkedAt", "updatedAt"),
+            packages = value.stringArray("packages"),
+            held = value.array("held").mapNotNull { element ->
+                val item = element as? JsonObject ?: return@mapNotNull null
+                HeldPackage(change = item.string("change", "name") ?: return@mapNotNull null, reason = item.string("reason"))
+            },
+            restartDetail = value.string("restartDetail"),
         )
     }
 
@@ -214,6 +261,179 @@ class FeedParser(
     }
 }
 
+private fun parsePresence(value: JsonObject): HostPresence = HostPresence(
+    summary = value.string("summary"),
+    inUse = value.bool("inUse") ?: false,
+    rows = value.array("rows").mapNotNull { element ->
+        val row = element as? JsonObject ?: return@mapNotNull null
+        PresenceRow(
+            title = row.string("title") ?: return@mapNotNull null,
+            detail = row.string("detail"),
+            active = row.bool("active") ?: false,
+        )
+    },
+)
+
+private fun parsePressure(element: JsonElement): PressureRow? {
+    val value = element as? JsonObject ?: return null
+    return PressureRow(
+        name = value.string("name") ?: return null,
+        percent = value.percent("percent"),
+        detail = value.string("detail"),
+        level = value.string("level")?.lowercase()?.takeIf { it in PRESSURE_LEVELS } ?: "ok",
+    )
+}
+
+private fun parseVolume(element: JsonElement): StorageVolume? {
+    val value = element as? JsonObject ?: return null
+    return StorageVolume(
+        mount = value.string("mount") ?: return null,
+        percent = value.percent("percent") ?: return null,
+        freeBytes = value.bytes("freeBytes"),
+        totalBytes = value.bytes("totalBytes"),
+        memory = value.bool("memory") ?: false,
+    )
+}
+
+private fun parseProgram(element: JsonElement): ProgramUse? {
+    val value = element as? JsonObject ?: return null
+    val percent = value.double("percent")?.takeIf { it.isFinite() && it >= 0.0 }
+    val bytes = value.bytes("bytes")
+    if (percent == null && bytes == null) return null
+    return ProgramUse(
+        name = value.string("name") ?: return null,
+        percent = percent,
+        bytes = bytes,
+        count = value.int("count")?.takeIf { it > 0 } ?: 1,
+    )
+}
+
+private fun parseStability(value: JsonObject): HostStability = HostStability(
+    since = value.instant("since"),
+    crashCount = value.int("crashCount")?.takeIf { it >= 0 },
+    crashes = value.array("crashes").mapNotNull { element ->
+        val item = element as? JsonObject ?: return@mapNotNull null
+        CrashedProgram(
+            name = item.string("name") ?: return@mapNotNull null,
+            count = item.int("count")?.takeIf { it > 0 } ?: 1,
+            lastAt = item.instant("lastAt"),
+        )
+    },
+    crashAlert = value.bool("crashAlert") ?: false,
+    crashesDismissedAt = value.instant("crashesDismissedAt"),
+    oomKills = value.int("oomKills")?.takeIf { it >= 0 },
+    oomLastAt = value.instant("oomLastAt"),
+    loggedErrors = value.int("loggedErrors")?.takeIf { it >= 0 },
+    loggedErrorsCapped = value.bool("loggedErrorsCapped") ?: false,
+    loggedErrorSources = value.string("loggedErrorSources"),
+)
+
+private fun parseApplication(element: JsonElement): HostApplication? {
+    val value = element as? JsonObject ?: return null
+    val kind = value.string("kind") ?: return null
+    return HostApplication(
+        kind = kind,
+        name = value.string("name") ?: kind,
+        installed = value.string("installed"),
+        latest = value.string("latest"),
+        tone = value.string("tone")?.lowercase() ?: "unknown",
+        detail = value.string("detail"),
+        method = value.string("method"),
+        since = value.instant("since"),
+    )
+}
+
+private fun parseAgent(element: JsonElement): AgentQuota? {
+    val value = element as? JsonObject ?: return null
+    val id = value.string("id") ?: return null
+    return AgentQuota(
+        id = id,
+        name = value.string("name") ?: id.replaceFirstChar(Char::uppercase),
+        state = value.string("state")?.lowercase() ?: "unknown",
+        plan = value.string("plan"),
+        remainingPercent = value.percent("remainingPercent")?.roundToInt(),
+        detail = value.string("detail"),
+        stale = value.string("stale"),
+        windows = value.array("windows").mapNotNull { item ->
+            val window = item as? JsonObject ?: return@mapNotNull null
+            QuotaWindow(
+                label = window.string("label") ?: return@mapNotNull null,
+                remainingPercent = window.percent("remainingPercent")?.roundToInt() ?: return@mapNotNull null,
+                resetAt = window.instant("resetAt"),
+            )
+        },
+        renewalAt = value.instant("renewalAt"),
+        renewalEnds = value.bool("renewalEnds") ?: false,
+        checkedAt = value.instant("checkedAt"),
+    )
+}
+
+private fun parseSite(element: JsonElement): WatchedSite? {
+    val value = element as? JsonObject ?: return null
+    val id = value.string("id") ?: return null
+    return WatchedSite(
+        id = id,
+        name = value.string("name") ?: id,
+        state = value.string("state")?.lowercase() ?: "unknown",
+        detail = value.string("detail"),
+        issues = value.stringArray("issues"),
+        checkedAt = value.instant("checkedAt"),
+        generatedAt = value.instant("generatedAt"),
+        productCount = value.int("productCount")?.takeIf { it >= 0 },
+    )
+}
+
+private fun parseSoftware(value: JsonObject): SoftwareSummary? {
+    val counts = value.obj("counts")
+    fun groups(key: String): List<SoftwareGroup> = value.array(key).mapNotNull { element ->
+        val item = element as? JsonObject ?: return@mapNotNull null
+        SoftwareGroup(
+            name = item.string("name") ?: return@mapNotNull null,
+            latest = item.string("latest"),
+            detail = item.string("detail"),
+            reason = item.string("reason"),
+            hosts = item.stringArray("hosts"),
+            installed = item.stringArray("installed"),
+            since = item.instant("since"),
+        )
+    }
+    return SoftwareSummary(
+        headline = value.string("headline") ?: return null,
+        tone = value.string("tone")?.lowercase() ?: "ok",
+        summary = value.string("summary"),
+        current = counts?.int("current")?.coerceAtLeast(0) ?: 0,
+        ready = counts?.int("ready")?.coerceAtLeast(0) ?: 0,
+        waiting = counts?.int("waiting")?.coerceAtLeast(0) ?: 0,
+        stuck = counts?.int("stuck")?.coerceAtLeast(0) ?: 0,
+        stuckGroups = groups("stuck"),
+        readyGroups = groups("ready"),
+        waitingGroups = groups("waiting"),
+        recent = value.array("recent").mapNotNull { element ->
+            val item = element as? JsonObject ?: return@mapNotNull null
+            RecentInstall(
+                title = item.string("title") ?: return@mapNotNull null,
+                hosts = item.stringArray("hosts"),
+                at = item.instant("at"),
+                packages = item.int("packages")?.takeIf { it > 0 },
+            )
+        },
+    )
+}
+
+private fun parseJob(element: JsonElement): RunningJob? {
+    val value = element as? JsonObject ?: return null
+    val hostId = value.string("hostId") ?: return null
+    return RunningJob(
+        hostId = hostId,
+        hostName = value.string("hostName") ?: hostId,
+        kind = value.string("kind") ?: "",
+        name = value.string("name") ?: "software",
+        phase = value.string("phase"),
+        startedAt = value.instant("startedAt"),
+    )
+}
+
+private val PRESSURE_LEVELS = setOf("ok", "warning", "bad")
 private val SUPPORTED_TIMING_COMPARISON_METRICS = setOf("ping", "sshReady", "checks", "fullProbe")
 private val GENERIC_DESKTOP_FEED_KEYS = setOf(
     "codexDesktopAppPlatform",
@@ -270,6 +490,17 @@ private fun JsonObject.double(vararg keys: String): Double? = keys.firstNotNullO
 private fun JsonObject.bool(vararg keys: String): Boolean? = keys.firstNotNullOfOrNull { key ->
     (this[key] as? JsonPrimitive)?.booleanOrNull
 }
+
+private fun JsonObject.long(vararg keys: String): Long? = keys.firstNotNullOfOrNull { key ->
+    (this[key] as? JsonPrimitive)?.takeUnless { it.isString }?.longOrNull
+}
+
+/** A size in bytes; negative or non-numeric values are dropped. */
+private fun JsonObject.bytes(key: String): Long? = long(key)?.takeIf { it >= 0 }
+
+/** A share between 0 and 100; anything else is dropped. */
+private fun JsonObject.percent(key: String): Double? =
+    (this[key] as? JsonPrimitive)?.takeUnless { it.isString }?.doubleOrNull?.takeIf { it.isFinite() && it in 0.0..100.0 }
 
 private fun JsonObject.instant(vararg keys: String): Instant? = string(*keys)?.let { raw ->
     runCatching { Instant.parse(raw) }.getOrNull()

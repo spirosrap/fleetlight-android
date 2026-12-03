@@ -14,6 +14,12 @@ data class MobileFeed(
     val incidents: List<FleetIncident>,
     val metrics: List<HostMetric>,
     val timingComparisons: List<TimingComparison> = emptyList(),
+    val agents: List<AgentQuota> = emptyList(),
+    val sites: List<WatchedSite> = emptyList(),
+    val software: SoftwareSummary? = null,
+    val jobs: List<RunningJob> = emptyList(),
+    val automaticUpdates: Boolean? = null,
+    val checkIntervalSeconds: Int? = null,
 )
 
 data class FeedObserver(
@@ -113,6 +119,38 @@ data class FleetHost(
     val codexDesktopAppUpdateAvailable: Boolean? = null,
     val codexDesktopAppCheckedAt: Instant? = null,
     val isPinned: Boolean = false,
+    val claudeCliVersion: String? = null,
+    val cpuPercent: Double? = null,
+    val cpuCount: Int? = null,
+    val cpuTemperatureCelsius: Double? = null,
+    val swapPercent: Double? = null,
+    val uptimeSeconds: Long? = null,
+    val kernel: String? = null,
+    val architecture: String? = null,
+    val memoryUsedBytes: Long? = null,
+    val memoryTotalBytes: Long? = null,
+    val diskFreeBytes: Long? = null,
+    val diskTotalBytes: Long? = null,
+    val swapUsedBytes: Long? = null,
+    val swapTotalBytes: Long? = null,
+    val batteryPercent: Double? = null,
+    val batteryState: String? = null,
+    val batteryTemperatureCelsius: Double? = null,
+    val fan: String? = null,
+    val networkInterface: String? = null,
+    val networkWireless: Boolean? = null,
+    val topProcess: String? = null,
+    val failedUnitCount: Int? = null,
+    val failedUnits: List<String> = emptyList(),
+    val presence: HostPresence? = null,
+    val pressure: List<PressureRow> = emptyList(),
+    val storage: List<StorageVolume> = emptyList(),
+    val topCpu: List<ProgramUse> = emptyList(),
+    val topMemory: List<ProgramUse> = emptyList(),
+    val stability: HostStability? = null,
+    val applications: List<HostApplication> = emptyList(),
+    /** Share of checks that reached the machine in each hour of the last day, oldest first; null without checks. */
+    val availability: List<Double?> = emptyList(),
 )
 
 data class HostService(
@@ -140,6 +178,9 @@ data class LinuxUpdate(
     val flatpakCount: Int = 0,
     val restartRequired: Boolean = false,
     val checkedAt: Instant? = null,
+    val packages: List<String> = emptyList(),
+    val held: List<HeldPackage> = emptyList(),
+    val restartDetail: String? = null,
 )
 
 fun MobileFeed.withReconciledLinuxReachability(): MobileFeed {

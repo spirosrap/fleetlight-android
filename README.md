@@ -6,6 +6,10 @@ This repository is the sanitized public edition. It contains no fleet names, add
 
 ## Highlights
 
+- More of what a Linux observer's own pages show (1.17, with Fleetlight for Linux 0.13 or newer): agent quota for Codex, Claude and Cursor on the Fleet tab, one line each for the window that runs out first and every window with its reset time on a tap; watched websites; updates and restarts in progress
+- Machine cards with CPU, memory, disk, temperature and battery, who is using the machine, and its reachability over the last day by the hour
+- A machine's page with CPU, swap and sizes beside the bars, uptime, kernel, activity, pressure, storage, the busiest and largest programs, crashes and out-of-memory kills, every tracked application with whether an update is on its way, waiting for a publisher or not happening, the packages waiting to be installed, failed units and its recent changes
+- The observer's software table in brief at the top of Updates: what is not updating and why, what is on its way, what a publisher still owes, and what the fleet installed lately
 - Refreshed visual design (1.16): Fleetlight brand palette with light, dark and optional wallpaper (Material You) colours, a fleet overview card with an online ring and signal tiles, status rails on machine cards, and grouped machine details with disk and memory bars
 - Fleet search, filters (Issues, macOS, Linux) and pull-to-refresh
 - Share a plain-text fleet summary or a single machine's details from the share sheet; jump from a machine straight to its Trends
@@ -32,7 +36,7 @@ This repository is the sanitized public edition. It contains no fleet names, add
 - `fleetlight://configure` endpoint links without compiling private addresses into the app
 - Optional stable release signing from an ignored properties file or environment variables
 
-- Version: **1.16.3 (32)**
+- Version: **1.17.0 (35)**
 - Application ID: `app.fleetlight.mobile`
 - Minimum Android: 8.0 / API 26
 - Compile and target SDK: 36
@@ -102,6 +106,8 @@ The app accepts lower-camel-case JSON with these top-level fields:
 Historical comparisons classify paired evidence as **Limited**, **Fair**, or **Strong**. Both periods need a valid average and positive sample count. Either period having fewer than two samples, unknown coverage, or less than 25% coverage is Limited; fewer than four samples or less than 65% coverage is Fair; otherwise it is Strong. Missing period pairs are Unpaired. With older feeds lacking controller aggregates, Insights falls back to `metrics`, treats a later duplicate host/timestamp as a correction, and uses non-overlapping current `[end-window, end]` and previous `[end-2window, end-window)` intervals. Raw coverage spans the earliest to latest canonical valid online sample in each period, is zero below two samples, and is clamped to the period length. Values and coverage must be finite and nonnegative; Checks also requires full-probe time to be at least SSH-ready time. Raw fallbacks visibly warn when declared history is short or unknown.
 
 Hosts may set `isPinned: true`; pinned hosts appear first and retain issue-first ordering within the pinned group. Optional `codexDesktopAppPlatform`, `codexDesktopAppProvider`, `codexDesktopAppVersion`, `codexDesktopAppBuild`, `codexDesktopAppAvailableVersion`, `codexDesktopAppState`, tri-state `codexDesktopAppUpdateAvailable`, and `codexDesktopAppCheckedAt` fields describe the installed ChatGPT Desktop App on either macOS or Linux. Desktop state accepts `current`, `update-available`, `missing`, `offline`, or `unavailable`; only the explicit `missing` state is presented as **Not installed**. When generic state and availability are absent, null, or unrecognized, Android presents **Check required**. Provider values `macos-appcast`, `linux-apt`, and `linux-pacman` are shown as friendly signed-appcast, APT-repository, and configured-pacman-repository labels. Legacy `codexMacAppVersion`, `codexMacAppBuild`, and explicit `codexMacAppUpdateAvailable` booleans remain accepted, with an explicit legacy `false` still presented as Current. Feeds dated more than five minutes in the future are rejected so a misconfigured or untrusted observer cannot indefinitely outrank healthy sources. Incidents are immutable event-log entries rather than active/resolved records. Unknown fields are ignored and optional fields default safely. See [`fixtures/demo-feed.json`](fixtures/demo-feed.json) for a complete generic example.
+
+A Linux observer (Fleetlight for Linux 0.13 or newer) adds optional fields, all of which an observer may leave out. Per host: `cpuPercent`, `cpuCount`, `cpuTemperatureCelsius`, `swapPercent`, `uptimeSeconds`, `kernel`, `architecture`, byte counts for memory, root disk and swap, `batteryPercent`, `batteryState`, `batteryTemperatureCelsius`, `fan`, `networkInterface`, `claudeCliVersion`, `failedUnits`, `presence` (a summary and rows, without account names or addresses), `pressure`, `storage`, `topCpu`, `topMemory`, `stability`, `applications` (each with the observer's verdict: `current`, `ready`, `waiting`, `stuck`) and `availability` (the share of checks that reached the machine in each hour of the last day). Per `linuxUpdates` entry: `packages`, `held` and `restartDetail`. At the top level: `agents` (remaining allowance and each window's `resetAt`), `sites`, `software`, `jobs`, `automaticUpdates` and `checkIntervalSeconds`. Values outside their range (a percentage above 100, a negative size) are dropped, never shown.
 
 ## Build and test
 

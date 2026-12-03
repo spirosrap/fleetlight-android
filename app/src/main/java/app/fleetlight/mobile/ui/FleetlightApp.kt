@@ -235,6 +235,9 @@ fun FleetlightContent(
                 onShare = { shareText(context, hostSummary(host), host.name) },
                 disagreements = state.observerDisagreements[host.id].orEmpty(),
                 chosenObserverName = state.feed?.observer?.name,
+                linuxUpdate = state.feed?.linuxUpdates?.firstOrNull { it.hostId == host.id },
+                recentChanges = state.feed?.incidents.orEmpty().filter { it.hostId == host.id }.take(5),
+                job = state.feed?.jobs?.firstOrNull { it.hostId == host.id },
                 modifier = Modifier
                     .padding(horizontal = 20.dp)
                     .padding(bottom = 24.dp)
@@ -610,12 +613,25 @@ internal fun hostSummary(host: FleetHost): String = buildString {
         host.packetLossPercent?.let { add("Packet loss: ${formatDecimal(it)}%") }
         host.sshReadyMs?.let { add("SSH ready: ${it.roundToInt()} ms") }
         host.fullProbeMs?.let { add("Full probe: ${it.roundToInt()} ms") }
+        host.cpuPercent?.let { add("CPU in use: ${formatDecimal(it)}%") }
         host.diskPercent?.let { add("Disk used: ${formatDecimal(it)}%") }
         host.memoryPercent?.let { add("Memory used: ${formatDecimal(it)}%") }
         host.loadAverage?.let { add("Load average: ${formatDecimal(it)}") }
+        host.cpuTemperatureCelsius?.let { add("Temperature: ${it.roundToInt()} °C") }
+        batteryText(host)?.let { add("Battery: $it") }
+        host.uptimeSeconds?.let { add("Uptime: ${formatSpan(it)}") }
         host.bootDescription?.let { add("Boot: $it") }
-        host.codexCliVersion?.let { add("Codex CLI: $it") }
-        host.codexDesktopAppVersion?.let { add("ChatGPT Desktop App: $it") }
+        host.presence?.summary?.let { add("Activity: $it") }
+        if (host.applications.isNotEmpty()) {
+            host.applications.forEach { application ->
+                add("${application.name}: ${application.installed ?: "—"}" +
+                    if (application.tone == "current") "" else " (${applicationToneLabel(application.tone).lowercase()})")
+            }
+        } else {
+            host.codexCliVersion?.let { add("Codex CLI: $it") }
+            host.claudeCliVersion?.let { add("Claude CLI: $it") }
+            host.codexDesktopAppVersion?.let { add("ChatGPT Desktop App: $it") }
+        }
         host.fleetlightVersion?.let { add("Fleetlight: $it") }
         if (host.restartRequired) add("Restart: required")
         if (host.issueTypes.isNotEmpty()) add("Signals: ${host.issueTypes.joinToString(", ")}")

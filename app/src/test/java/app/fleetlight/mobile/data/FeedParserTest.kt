@@ -394,6 +394,7 @@ class FeedParserTest {
         assertEquals("Shop", site.name)
         assertEquals("stale", site.state)
         assertEquals(412, site.productCount)
+        assertEquals("firefox_fallback", site.collectionMethod)
 
         val software = checkNotNull(feed.software)
         assertEquals("2 updates are not happening", software.headline)

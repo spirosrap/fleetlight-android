@@ -95,6 +95,10 @@ class FleetScreenHelpersTest {
         assertEquals("5h", tightestWindow(claude.copy(windows = windows))?.label)
         assertNull(tightestWindow(claude))
         assertEquals("Updated 51m ago", siteDetail(WatchedSite("shop", "Shop", "ok", detail = "Shop updated 51m ago")))
+        assertEquals("Last full refresh via direct API", siteMethodLine("direct_api"))
+        assertEquals("Last full refresh via Firefox fallback", siteMethodLine("firefox_fallback"))
+        assertNull(siteMethodLine(null))
+        assertNull(siteMethodLine("unknown"))
         assertEquals("Could not be reached", siteDetail(WatchedSite("shop", "Shop", "unavailable", detail = "Could not be reached")))
     }
 

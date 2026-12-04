@@ -209,6 +209,12 @@ internal fun RunningJobsCard(jobs: List<RunningJob>, now: Instant = Instant.now(
 
 internal fun siteHealthy(site: WatchedSite): Boolean = site.state == "ok"
 
+internal fun siteMethodLine(method: String?): String? = when (method) {
+    "direct_api" -> "Last full refresh via direct API"
+    "firefox_fallback" -> "Last full refresh via Firefox fallback"
+    else -> null
+}
+
 /** The observer's line about a site, without repeating the name the row is already titled with. */
 internal fun siteDetail(site: WatchedSite): String? = site.detail?.let { detail ->
     if (detail.startsWith(site.name + " ")) detail.removePrefix(site.name + " ").replaceFirstChar(Char::uppercase) else detail
@@ -226,6 +232,7 @@ internal fun SitesCard(sites: List<WatchedSite>) {
                 DotRow(
                     title = site.name,
                     detail = listOfNotNull(
+                        siteMethodLine(site.collectionMethod),
                         siteDetail(site),
                         site.productCount?.let { "$it products" },
                         site.checkedAt?.let { "checked ${relativeTime(it)}" },

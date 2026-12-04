@@ -114,6 +114,7 @@ data class WatchedSite(
     val checkedAt: Instant? = null,
     val generatedAt: Instant? = null,
     val productCount: Int? = null,
+    val collectionMethod: String? = null,
 )
 
 data class SoftwareGroup(

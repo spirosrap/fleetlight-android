@@ -384,6 +384,7 @@ private fun parseSite(element: JsonElement): WatchedSite? {
         checkedAt = value.instant("checkedAt"),
         generatedAt = value.instant("generatedAt"),
         productCount = value.int("productCount")?.takeIf { it >= 0 },
+        collectionMethod = value.string("collectionMethod"),
     )
 }
 

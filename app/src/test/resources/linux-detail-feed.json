@@ -374,6 +374,7 @@
         "Shop last updated 9 hours ago (alert after 4 hours)"
       ],
       "name": "Shop",
+      "collectionMethod": "firefox_fallback",
       "productCount": 412,
       "state": "stale"
     }

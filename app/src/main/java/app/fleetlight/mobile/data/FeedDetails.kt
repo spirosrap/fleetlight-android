@@ -42,10 +42,17 @@ data class ProgramUse(
     val count: Int = 1,
 )
 
+/**
+ * A program that crashed since boot. A newer observer also says what it was running ([command]), where it was
+ * started ([origin]) and how it ended ([reason]).
+ */
 data class CrashedProgram(
     val name: String,
     val count: Int = 1,
     val lastAt: Instant? = null,
+    val command: String? = null,
+    val origin: String? = null,
+    val reason: String? = null,
 )
 
 data class HostStability(

@@ -349,6 +349,15 @@ class FeedParserTest {
         assertEquals(3, stability.crashCount)
         assertTrue(stability.crashAlert)
         assertEquals(listOf("agy" to 2, "adb" to 1), stability.crashes.map { it.name to it.count })
+        assertEquals("agy --version", stability.crashes[0].command)
+        assertEquals("a login session (terminal or SSH)", stability.crashes[0].origin)
+        assertEquals("ran an instruction this processor lacks", stability.crashes[0].reason)
+        assertEquals(null, stability.crashes[1].command)
+        assertEquals("adb-server.service", stability.crashes[1].origin)
+        assertEquals(true, desk.usuallyOnline)
+        assertEquals(listOf("installed", "crashed", "restarted"), feed.incidents.map(FleetIncident::kind))
+        assertEquals(listOf("info", "warning", "info"), feed.incidents.map(FleetIncident::severity))
+        assertEquals("Claude 2.1.331 installed", feed.incidents.first().title)
         assertEquals(1, stability.oomKills)
         assertEquals(500, stability.loggedErrors)
         assertTrue(stability.loggedErrorsCapped)
@@ -411,6 +420,7 @@ class FeedParserTest {
         assertEquals(null, older.software)
         assertTrue(older.jobs.isEmpty())
         assertEquals(null, older.hosts.first().presence)
+        assertEquals(null, older.hosts.first().usuallyOnline)
         assertTrue(older.hosts.first().applications.isEmpty())
 
         val odd = parser.parse(

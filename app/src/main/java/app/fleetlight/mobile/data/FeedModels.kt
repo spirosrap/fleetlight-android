@@ -151,6 +151,8 @@ data class FleetHost(
     val applications: List<HostApplication> = emptyList(),
     /** Share of checks that reached the machine in each hour of the last day, oldest first; null without checks. */
     val availability: List<Double?> = emptyList(),
+    /** True when the machine answered nearly every check over the past week; null when the observer does not say. */
+    val usuallyOnline: Boolean? = null,
 )
 
 data class HostService(

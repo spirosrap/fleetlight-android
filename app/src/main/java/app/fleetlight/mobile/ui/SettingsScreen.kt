@@ -1,6 +1,12 @@
 package app.fleetlight.mobile.ui
 
+import android.Manifest
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.content.pm.PackageManager
 import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,6 +25,7 @@ import androidx.compose.material.icons.outlined.Computer
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.NotificationsNone
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Storage
@@ -39,18 +46,26 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.fleetlight.mobile.BuildConfig
+import app.fleetlight.mobile.alerts.AlertNotifier
+import app.fleetlight.mobile.alerts.AlertStore
+import app.fleetlight.mobile.alerts.FleetCheckScheduler
 import app.fleetlight.mobile.data.ControlEndpointPolicy
 import app.fleetlight.mobile.data.EndpointPolicy
 import app.fleetlight.mobile.ui.theme.AppearanceSettings
 import app.fleetlight.mobile.ui.theme.ThemeMode
+import app.fleetlight.mobile.widget.FleetWidgetProvider
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -121,6 +136,8 @@ internal fun SettingsScreen(
                 Text("Active source: $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+
+        AlertsGroup()
 
         SettingsGroup(icon = Icons.Outlined.Shield, title = "Update controller", subtitle = "The paired Mac runs allowlisted fleet jobs; credentials never leave it") {
             if (state.controlEndpoint != null) {
@@ -235,6 +252,99 @@ internal fun SettingsScreen(
                 icon = Icons.Outlined.Computer,
                 title = "Companion to Fleetlight for macOS and Linux",
                 text = "Status, insights and events come from an observer you run yourself. Nothing is sent to third parties.",
+            )
+        }
+    }
+}
+
+/** The Alerts switch, with the permission Android 13 and newer ask for, and the home-screen widget. */
+@Composable
+private fun AlertsGroup() {
+    val context = LocalContext.current
+    val store = remember { AlertStore.get(context) }
+    val notifier = remember { AlertNotifier(context.applicationContext) }
+    val settings by store.settings.collectAsStateWithLifecycle()
+    var refused by rememberSaveable { mutableStateOf(false) }
+
+    fun switchOn() {
+        refused = false
+        store.setEnabled(true)
+        FleetCheckScheduler.sync(context)
+        FleetCheckScheduler.checkNow(context)
+    }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) switchOn() else refused = true
+    }
+
+    SettingsGroup(
+        icon = Icons.Outlined.NotificationsNone,
+        title = "Alerts",
+        subtitle = "Hear about a problem without opening the app",
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Notify me", fontWeight = FontWeight.Medium)
+                Text(
+                    "Checks the feed about every 15 minutes while the app is closed (Android picks the moment) and notifies you when a computer has a " +
+                        "new problem, or when one that is normally always on goes offline.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Switch(
+                checked = settings.enabled,
+                onCheckedChange = { enabled ->
+                    when {
+                        !enabled -> {
+                            refused = false
+                            store.setEnabled(false)
+                            FleetCheckScheduler.sync(context)
+                        }
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.POST_NOTIFICATIONS,
+                        ) != PackageManager.PERMISSION_GRANTED -> permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        else -> switchOn()
+                    }
+                },
+            )
+        }
+        val status = when {
+            refused -> "Android did not allow notifications. Allow them for Fleetlight in the system settings, then switch this on."
+            !settings.enabled -> null
+            !notifier.allowed() -> "Notifications are switched off for Fleetlight in the system settings, so nothing can be shown."
+            settings.lastCheckedAt != null -> "Last checked ${dayTime(settings.lastCheckedAt!!)}"
+            else -> "Waiting for the first check, which only records what is already wrong."
+        }
+        status?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (refused || (settings.enabled && !notifier.allowed())) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+        val widgets = remember { AppWidgetManager.getInstance(context) }
+        Text("Home-screen widget", fontWeight = FontWeight.Medium)
+        Text(
+            "How many computers are online and which need attention, on the home screen. It follows the same check.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (widgets?.isRequestPinAppWidgetSupported == true) {
+            OutlinedButton(onClick = {
+                widgets.requestPinAppWidget(ComponentName(context, FleetWidgetProvider::class.java), null, null)
+            }) {
+                Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Add widget to home screen")
+            }
+        } else {
+            Text(
+                "Add it from the home screen's widget list: touch and hold an empty space, then Widgets.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }

@@ -1,0 +1,25 @@
+<resources>
+    <color name="widget_background">#F7F9FC</color>
+    <color name="widget_text">#161B23</color>
+    <color name="widget_muted">#5A6575</color>
+    <color name="widget_good">#1C7A45</color>
+    <color name="widget_attention">#9C5A00</color>
+    <color name="widget_ring_away">#C3CCD8</color>
+    <dimen name="widget_radius">22dp</dimen>
+
+    <string name="widget_name">Fleet status</string>
+    <string name="widget_description">How many computers are online and which need attention</string>
+    <string name="widget_preview_title">9/10 online</string>
+    <string name="widget_preview_headline">All healthy</string>
+    <string name="widget_preview_footer">Updated 09:41</string>
+
+    <style name="Widget.Fleetlight.Line" parent="">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:singleLine">true</item>
+        <item name="android:textColor">@color/widget_text</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:paddingBottom">2dp</item>
+    </style>
+</resources>

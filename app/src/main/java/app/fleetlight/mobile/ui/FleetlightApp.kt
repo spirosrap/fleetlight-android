@@ -52,7 +52,9 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -97,6 +99,9 @@ private enum class AppTab(val label: String, val icon: ImageVector) {
 /** A request to open the Trends view focused on one machine. The nonce makes repeat requests observable. */
 internal data class TrendsRequest(val hostId: String, val nonce: Long)
 
+/** A request, from a notification, to open one machine's page. The nonce makes repeat requests observable. */
+data class OpenHostRequest(val hostId: String, val nonce: Long)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FleetlightApp(
@@ -105,6 +110,7 @@ fun FleetlightApp(
     onAppearanceChange: ((AppearanceSettings) -> AppearanceSettings) -> Unit = {},
     fleetView: FleetViewSettings = FleetViewSettings(),
     onFleetViewChange: ((FleetViewSettings) -> FleetViewSettings) -> Unit = {},
+    openHost: OpenHostRequest? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     FleetlightContent(
@@ -127,6 +133,7 @@ fun FleetlightApp(
         onConfirmUpdate = viewModel::confirmPendingUpdate,
         onDismissUpdate = viewModel::dismissPendingUpdate,
         onDismissJob = viewModel::dismissFinishedJob,
+        openHost = openHost,
     )
 }
 
@@ -152,9 +159,20 @@ fun FleetlightContent(
     onAppearanceChange: ((AppearanceSettings) -> AppearanceSettings) -> Unit = {},
     fleetView: FleetViewSettings = FleetViewSettings(),
     onFleetViewChange: ((FleetViewSettings) -> FleetViewSettings) -> Unit = {},
+    openHost: OpenHostRequest? = null,
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(AppTab.FLEET) }
     var selectedHostId by rememberSaveable { mutableStateOf<String?>(null) }
+    var handledOpenHost by rememberSaveable { mutableLongStateOf(0L) }
+    LaunchedEffect(openHost?.nonce) {
+        if (openHost != null && openHost.nonce != handledOpenHost) {
+            handledOpenHost = openHost.nonce
+            selectedTab = AppTab.FLEET
+            selectedHostId = openHost.hostId
+            // The background check that raised the notification may be newer than what is on screen.
+            onRefresh()
+        }
+    }
     var trendsRequest by remember { mutableStateOf<TrendsRequest?>(null) }
     val context = LocalContext.current
     // Resolve the sheet's machine from the live feed so it keeps updating while open.

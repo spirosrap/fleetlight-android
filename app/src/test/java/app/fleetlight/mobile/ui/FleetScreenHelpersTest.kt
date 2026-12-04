@@ -7,6 +7,7 @@ import app.fleetlight.mobile.data.PressureRow
 import app.fleetlight.mobile.data.QuotaWindow
 import app.fleetlight.mobile.data.RunningJob
 import app.fleetlight.mobile.data.WatchedSite
+import app.fleetlight.mobile.data.CrashedProgram
 import app.fleetlight.mobile.data.FleetHost
 import app.fleetlight.mobile.data.FleetIncident
 import app.fleetlight.mobile.data.FleetSummary
@@ -207,6 +208,49 @@ class FleetScreenHelpersTest {
         assertEquals(EventSeverity.INFO, eventSeverity(incidents[0]))
         assertTrue(EventFilter.ATTENTION.matches(incidents[2]))
         assertTrue(!EventFilter.ATTENTION.matches(incidents[0]))
+    }
+
+    @Test
+    fun `installs crashes and restarts are told apart and only warnings need attention`() {
+        val at = Instant.parse("2026-01-15T09:00:00Z")
+        val installed = FleetIncident("i", kind = "installed", severity = "info", title = "Claude 2.1.331 installed", startedAt = at)
+        val crashed = FleetIncident("c", kind = "crashed", severity = "warning", title = "quickshell crashed 8 times", startedAt = at)
+        val restarted = FleetIncident("r", kind = "restarted", severity = "info", title = "Restarted", startedAt = at)
+        val recovered = FleetIncident("h", kind = "recovered", severity = "info", title = "Healthy again", startedAt = at)
+        val status = FleetIncident("s", kind = "attention", severity = "warning", title = "Memory usage is high", startedAt = at)
+        assertEquals(
+            listOf(EventKind.INSTALLED, EventKind.CRASHED, EventKind.RESTARTED, EventKind.RECOVERED, EventKind.STATUS),
+            listOf(installed, crashed, restarted, recovered, status).map(::eventKind),
+        )
+        assertTrue(!EventFilter.ATTENTION.matches(installed))
+        assertTrue(!EventFilter.ATTENTION.matches(restarted))
+        assertTrue(EventFilter.ATTENTION.matches(crashed))
+        assertTrue(EventFilter.INSTALLS.matches(installed))
+        assertTrue(!EventFilter.INSTALLS.matches(crashed))
+        assertTrue(EventFilter.CRASHES.matches(crashed))
+        assertEquals(listOf("Installed", "Crash", "Restarted", "Info", "Warning"), listOf(installed, crashed, restarted, recovered, status).map(::eventPillLabel))
+        assertEquals(
+            listOf(EventFilter.ALL, EventFilter.ATTENTION, EventFilter.INFO),
+            availableEventFilters(listOf(recovered, status)),
+        )
+        assertEquals(EventFilter.entries, availableEventFilters(listOf(installed, crashed)))
+    }
+
+    @Test
+    fun `a crashed program lists what it ran where it started and how it ended`() {
+        val zone = ZoneId.of("UTC")
+        val crash = CrashedProgram(
+            "quickshell", count = 8, lastAt = Instant.parse("2026-01-15T04:53:00Z"),
+            command = "quickshell -n -p /usr/share/omarchy/shell/restart-cover.qml",
+            origin = "a login session (terminal or SSH)", reason = "stopped itself (abort)",
+        )
+        val lines = crashLines(crash, zone)
+        assertEquals(3, lines.size)
+        assertTrue(lines[0].startsWith("quickshell ×8 · last "))
+        assertEquals("quickshell -n -p /usr/share/omarchy/shell/restart-cover.qml", lines[1])
+        assertEquals("From a login session (terminal or SSH) · stopped itself (abort)", lines[2])
+        assertEquals(1, crashLines(CrashedProgram("adb"), zone).size)
+        assertEquals(listOf("adb", "Stopped itself (abort)"), crashLines(CrashedProgram("adb", reason = "stopped itself (abort)"), zone))
     }
 
     @Test

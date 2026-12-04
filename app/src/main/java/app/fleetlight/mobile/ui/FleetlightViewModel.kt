@@ -29,6 +29,7 @@ import app.fleetlight.mobile.data.isRetryableControlFailure
 import app.fleetlight.mobile.data.withCapabilityNames
 import app.fleetlight.mobile.data.FeedRefreshResult
 import app.fleetlight.mobile.data.FeedRepository
+import app.fleetlight.mobile.widget.FleetWidget
 import app.fleetlight.mobile.data.ObserverDisagreement
 import app.fleetlight.mobile.data.observerDisagreements
 import app.fleetlight.mobile.data.FileFeedCache
@@ -833,7 +834,10 @@ class FleetlightViewModel(
             refreshedAt = result.fetchedAt,
             observerDisagreements = if (result.fromCache) emptyMap() else observerDisagreements(result.feed, result.observerViews),
         )
-        if (!result.fromCache) mutableState.value.controlEndpoint?.let(::checkControl)
+        if (!result.fromCache) {
+            mutableState.value.controlEndpoint?.let(::checkControl)
+            runCatching { FleetWidget.render(getApplication(), result.feed) }
+        }
     }
 
     private fun relativeAge(instant: Instant): String {

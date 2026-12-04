@@ -169,6 +169,7 @@ class FeedParser(
             availability = value.array("availability").map { element ->
                 (element as? JsonPrimitive)?.doubleOrNull?.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0)
             },
+            usuallyOnline = value.bool("usuallyOnline"),
         )
     }
 
@@ -317,6 +318,9 @@ private fun parseStability(value: JsonObject): HostStability = HostStability(
             name = item.string("name") ?: return@mapNotNull null,
             count = item.int("count")?.takeIf { it > 0 } ?: 1,
             lastAt = item.instant("lastAt"),
+            command = item.string("command"),
+            origin = item.string("origin"),
+            reason = item.string("reason"),
         )
     },
     crashAlert = value.bool("crashAlert") ?: false,

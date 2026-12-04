@@ -19,7 +19,6 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.HourglassEmpty
 import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +38,7 @@ import app.fleetlight.mobile.data.FleetHost
 import app.fleetlight.mobile.data.FleetIncident
 import app.fleetlight.mobile.data.HostApplication
 import app.fleetlight.mobile.data.HostPresence
+import app.fleetlight.mobile.data.CrashedProgram
 import app.fleetlight.mobile.data.HostStability
 import app.fleetlight.mobile.data.LinuxUpdate
 import app.fleetlight.mobile.data.PressureRow
@@ -378,31 +378,61 @@ internal fun ProgramsSection(cpu: List<ProgramUse>, memory: List<ProgramUse>) {
     }
 }
 
+/**
+ * A crashed program as the machine page lists it: its name and last crash, then, where the observer knows,
+ * what it was running and where it was started and how it ended.
+ */
+internal fun crashLines(crash: CrashedProgram, zone: ZoneId = ZoneId.systemDefault()): List<String> {
+    val heading = buildString {
+        append(crash.name)
+        if (crash.count > 1) append(" ×${crash.count}")
+        crash.lastAt?.let { append(" · last ${dayTime(it, zone)}") }
+    }
+    val cause = listOfNotNull(crash.origin?.let { "from $it" }, crash.reason).joinToString(" · ")
+    return listOfNotNull(
+        heading,
+        crash.command,
+        cause.takeIf(String::isNotEmpty)?.replaceFirstChar(Char::uppercase),
+    )
+}
+
 @Composable
 internal fun StabilitySection(stability: HostStability) {
     DetailSection(stability.since?.let { "Stability · since boot ${dayTime(it)}" } ?: "Stability") {
         stability.crashCount?.let { count ->
-            val lines = stability.crashes.map { crash ->
-                buildString {
-                    append(crash.name)
-                    if (crash.count > 1) append(" ×${crash.count}")
-                    crash.lastAt?.let { append(" · last ${dayTime(it)}") }
-                }
-            }
             val dismissed = stability.crashesDismissedAt?.takeIf { !stability.crashAlert && count > 0 }
             DotRow(
                 title = "Crashed programs",
-                detail = (if (lines.isEmpty()) listOf("None since boot") else lines)
-                    .plus(listOfNotNull(dismissed?.let { "Dismissed ${dayTime(it)}; a new crash alerts again" }))
-                    .joinToString("\n"),
+                detail = listOfNotNull(
+                    "None since boot".takeIf { stability.crashes.isEmpty() },
+                    dismissed?.let { "Dismissed ${dayTime(it)}; a new crash alerts again" },
+                ).joinToString("\n").ifBlank { null },
                 color = when {
                     stability.crashAlert -> MaterialTheme.colorScheme.tertiary
                     count == 0 -> MaterialTheme.colorScheme.secondary
                     else -> MaterialTheme.colorScheme.outline
                 },
                 trailing = "$count",
-                detailLines = 7,
             )
+            if (stability.crashes.isNotEmpty()) {
+                // Under the title, clear of the dot: each program, then what it ran and how it ended.
+                Column(modifier = Modifier.padding(start = 19.dp, end = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    stability.crashes.forEach { crash ->
+                        val lines = crashLines(crash)
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(lines.first(), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                            lines.drop(1).forEach { line ->
+                                Text(
+                                    line,
+                                    modifier = Modifier.padding(start = 10.dp),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
         stability.oomKills?.let { kills ->
             DotRow(
@@ -524,12 +554,13 @@ internal fun LinuxUpdateSection(update: LinuxUpdate) {
 internal fun RecentChangesSection(incidents: List<FleetIncident>) {
     DetailSection("Recent changes") {
         incidents.forEach { incident ->
-            val healthy = incident.kind.equals("recovered", ignoreCase = true)
+            val severity = eventSeverity(incident)
+            val kind = eventKind(incident)
             Row(verticalAlignment = Alignment.Top) {
                 Icon(
-                    if (healthy) Icons.Outlined.CheckCircle else Icons.Outlined.WarningAmber,
+                    eventIcon(severity, kind),
                     contentDescription = null,
-                    tint = if (healthy) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.tertiary,
+                    tint = eventColor(severity, kind),
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(Modifier.width(10.dp))

@@ -6,6 +6,8 @@ This repository is the sanitized public edition. It contains no fleet names, add
 
 ## Highlights
 
+- Alerts and a home-screen widget (1.18): with Alerts on in Settings the app checks the feed about every 15 minutes while closed (Android picks the moment) and notifies you when a computer has a new problem, or when one that is normally always on goes offline; a laptop that sleeps never alerts for being away, numbers moving inside a problem do not repeat it, and the notification goes away by itself once the computer is well. The widget shows how many computers are online and which need attention, and says so when its figures are old
+- With Fleetlight for Linux 0.14 or newer: what each crashed program was running, where it was started and how it ended, on the machine's page; and installs, crashes and restarts among the Events, with their own filters
 - More of what a Linux observer's own pages show (1.17, with Fleetlight for Linux 0.13 or newer): agent quota for Codex, Claude and Cursor on the Fleet tab, one line each for the window that runs out first and every window with its reset time on a tap; watched websites; updates and restarts in progress
 - Machine cards with CPU, memory, disk, temperature and battery, who is using the machine, and its reachability over the last day by the hour
 - A machine's page with CPU, swap and sizes beside the bars, uptime, kernel, activity, pressure, storage, the busiest and largest programs, crashes and out-of-memory kills, every tracked application with whether an update is on its way, waiting for a publisher or not happening, the packages waiting to be installed, failed units and its recent changes
@@ -36,7 +38,7 @@ This repository is the sanitized public edition. It contains no fleet names, add
 - `fleetlight://configure` endpoint links without compiling private addresses into the app
 - Optional stable release signing from an ignored properties file or environment variables
 
-- Version: **1.17.1 (36)**
+- Version: **1.18.0 (37)**
 - Application ID: `app.fleetlight.mobile`
 - Minimum Android: 8.0 / API 26
 - Compile and target SDK: 36
@@ -108,6 +110,8 @@ Historical comparisons classify paired evidence as **Limited**, **Fair**, or **S
 Hosts may set `isPinned: true`; pinned hosts appear first and retain issue-first ordering within the pinned group. Optional `codexDesktopAppPlatform`, `codexDesktopAppProvider`, `codexDesktopAppVersion`, `codexDesktopAppBuild`, `codexDesktopAppAvailableVersion`, `codexDesktopAppState`, tri-state `codexDesktopAppUpdateAvailable`, and `codexDesktopAppCheckedAt` fields describe the installed ChatGPT Desktop App on either macOS or Linux. Desktop state accepts `current`, `update-available`, `missing`, `offline`, or `unavailable`; only the explicit `missing` state is presented as **Not installed**. When generic state and availability are absent, null, or unrecognized, Android presents **Check required**. Provider values `macos-appcast`, `linux-apt`, and `linux-pacman` are shown as friendly signed-appcast, APT-repository, and configured-pacman-repository labels. Legacy `codexMacAppVersion`, `codexMacAppBuild`, and explicit `codexMacAppUpdateAvailable` booleans remain accepted, with an explicit legacy `false` still presented as Current. Feeds dated more than five minutes in the future are rejected so a misconfigured or untrusted observer cannot indefinitely outrank healthy sources. Incidents are immutable event-log entries rather than active/resolved records. Unknown fields are ignored and optional fields default safely. See [`fixtures/demo-feed.json`](fixtures/demo-feed.json) for a complete generic example.
 
 A Linux observer (Fleetlight for Linux 0.13 or newer) adds optional fields, all of which an observer may leave out. Per host: `cpuPercent`, `cpuCount`, `cpuTemperatureCelsius`, `swapPercent`, `uptimeSeconds`, `kernel`, `architecture`, byte counts for memory, root disk and swap, `batteryPercent`, `batteryState`, `batteryTemperatureCelsius`, `fan`, `networkInterface`, `claudeCliVersion`, `failedUnits`, `presence` (a summary and rows, without account names or addresses), `pressure`, `storage`, `topCpu`, `topMemory`, `stability`, `applications` (each with the observer's verdict: `current`, `ready`, `waiting`, `stuck`) and `availability` (the share of checks that reached the machine in each hour of the last day). Per `linuxUpdates` entry: `packages`, `held` and `restartDetail`. At the top level: `agents` (remaining allowance and each window's `resetAt`), `sites`, `software`, `jobs`, `automaticUpdates` and `checkIntervalSeconds`. Values outside their range (a percentage above 100, a negative size) are dropped, never shown.
+
+Fleetlight for Linux 0.14 or newer adds, again optionally: `usuallyOnline` on a host (true when it answered nearly every check over the past week; only such a host alerts for going offline); `command`, `origin` and `reason` on each entry of `stability.crashes` (what the program was running, where it was started, how it ended); and the incident kinds `installed`, `crashed` and `restarted` beside `attention` and `recovered`. Only a `warning` or more severe incident counts as needing attention.
 
 ## Build and test
 

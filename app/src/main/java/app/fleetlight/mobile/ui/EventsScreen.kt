@@ -10,14 +10,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.DownloadDone
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -48,6 +53,22 @@ internal enum class EventFilter(val label: String) {
     ALL("All"),
     ATTENTION("Needs attention"),
     INFO("Info"),
+    INSTALLS("Installs"),
+    CRASHES("Crashes"),
+}
+
+/** What happened, as far as the Events tab draws it differently. An older observer only sends status changes. */
+internal enum class EventKind { STATUS, RECOVERED, INSTALLED, CRASHED, RESTARTED }
+
+internal fun eventKind(incident: FleetIncident): EventKind {
+    val kind = incident.kind.trim().lowercase()
+    return when {
+        kind == "installed" || kind == "updated" -> EventKind.INSTALLED
+        kind == "crashed" || kind == "crash" -> EventKind.CRASHED
+        kind == "restarted" || kind == "rebooted" -> EventKind.RESTARTED
+        kind.contains("recover") || kind.contains("restor") -> EventKind.RECOVERED
+        else -> EventKind.STATUS
+    }
 }
 
 internal enum class EventSeverity { INFO, WARNING, CRITICAL }
@@ -62,6 +83,16 @@ internal fun EventFilter.matches(incident: FleetIncident): Boolean = when (this)
     EventFilter.ALL -> true
     EventFilter.ATTENTION -> eventSeverity(incident) != EventSeverity.INFO
     EventFilter.INFO -> eventSeverity(incident) == EventSeverity.INFO
+    EventFilter.INSTALLS -> eventKind(incident) == EventKind.INSTALLED
+    EventFilter.CRASHES -> eventKind(incident) == EventKind.CRASHED
+}
+
+/** The filters worth offering: Installs and Crashes only once the observer has sent such an event. */
+internal fun availableEventFilters(incidents: List<FleetIncident>): List<EventFilter> = EventFilter.entries.filter { filter ->
+    when (filter) {
+        EventFilter.INSTALLS, EventFilter.CRASHES -> incidents.any(filter::matches)
+        else -> true
+    }
 }
 
 /** Newest first, grouped by calendar day in the device zone. */
@@ -89,7 +120,9 @@ internal fun EventsScreen(feed: MobileFeed?) {
         EmptyState(Icons.Outlined.Event, "No events yet", "Connect a feed to see confirmed incidents and recoveries.")
         return
     }
-    var filter by rememberSaveable { mutableStateOf(EventFilter.ALL) }
+    var chosen by rememberSaveable { mutableStateOf(EventFilter.ALL) }
+    val filters = remember(feed.incidents) { availableEventFilters(feed.incidents) }
+    val filter = chosen.takeIf { it in filters } ?: EventFilter.ALL
     val attentionCount = remember(feed.incidents) { feed.incidents.count { eventSeverity(it) != EventSeverity.INFO } }
     val visible = remember(feed.incidents, filter) { feed.incidents.filter { filter.matches(it) } }
     val groups = remember(visible) { groupEventsByDay(visible) }
@@ -108,11 +141,14 @@ internal fun EventsScreen(feed: MobileFeed?) {
             )
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                EventFilter.entries.forEach { candidate ->
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                filters.forEach { candidate ->
                     FilterChip(
                         selected = filter == candidate,
-                        onClick = { filter = candidate },
+                        onClick = { chosen = candidate },
                         label = { Text(candidate.label) },
                     )
                 }
@@ -144,22 +180,42 @@ private fun severityColor(severity: EventSeverity): Color = when (severity) {
     EventSeverity.INFO -> MaterialTheme.colorScheme.secondary
 }
 
-private fun severityIcon(severity: EventSeverity, kind: String): ImageVector = when {
+internal fun eventIcon(severity: EventSeverity, kind: EventKind): ImageVector = when {
+    kind == EventKind.INSTALLED -> Icons.Outlined.DownloadDone
+    kind == EventKind.CRASHED -> Icons.Outlined.BugReport
+    kind == EventKind.RESTARTED -> Icons.Outlined.RestartAlt
     severity == EventSeverity.CRITICAL -> Icons.Outlined.ErrorOutline
     severity == EventSeverity.WARNING -> Icons.Outlined.WarningAmber
-    kind.contains("recover", ignoreCase = true) || kind.contains("restor", ignoreCase = true) -> Icons.Outlined.CheckCircle
+    kind == EventKind.RECOVERED -> Icons.Outlined.CheckCircle
     else -> Icons.Outlined.Info
+}
+
+/** Installs and restarts are news, not recoveries, so they take the app's accent rather than the recovery green. */
+@Composable
+internal fun eventColor(severity: EventSeverity, kind: EventKind): Color = when {
+    severity != EventSeverity.INFO -> severityColor(severity)
+    kind == EventKind.INSTALLED || kind == EventKind.RESTARTED -> MaterialTheme.colorScheme.primary
+    else -> severityColor(severity)
+}
+
+/** The word in an event's pill: what happened for the new kinds, how serious it is for a status change. */
+internal fun eventPillLabel(incident: FleetIncident): String = when (eventKind(incident)) {
+    EventKind.INSTALLED -> "Installed"
+    EventKind.CRASHED -> "Crash"
+    EventKind.RESTARTED -> "Restarted"
+    EventKind.RECOVERED, EventKind.STATUS -> incident.severity.replaceFirstChar(Char::uppercase)
 }
 
 @Composable
 private fun EventCard(event: FleetIncident) {
     val severity = eventSeverity(event)
-    val color = severityColor(severity)
+    val kind = eventKind(event)
+    val color = eventColor(severity, kind)
     FleetCard {
         Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
             Surface(shape = CircleShape, color = color.copy(alpha = 0.14f), modifier = Modifier.size(38.dp)) {
                 Icon(
-                    severityIcon(severity, event.kind),
+                    eventIcon(severity, kind),
                     contentDescription = null,
                     tint = color,
                     modifier = Modifier.padding(9.dp),
@@ -182,14 +238,14 @@ private fun EventCard(event: FleetIncident) {
                     )
                 }
                 Text(
-                    "${event.hostName} · ${humanizeKind(event.kind)}",
+                    if (kind == EventKind.STATUS || kind == EventKind.RECOVERED) "${event.hostName} · ${humanizeKind(event.kind)}" else event.hostName,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 event.detail?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 }
-                StatusPill(event.severity.replaceFirstChar(Char::uppercase), color)
+                StatusPill(eventPillLabel(event), color)
             }
         }
     }

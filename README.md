@@ -4,6 +4,16 @@ Fleetlight is a fast Android companion for the Fleetlight macOS fleet monitor. I
 
 This repository is the sanitized public edition. It contains no fleet names, addresses, endpoint defaults, tailnet details, device identifiers, or private credentials.
 
+## Screenshots
+
+Check fleet health, compare response times and inspect a single reading on the Trends chart. These screenshots use a fictional fleet.
+
+<p align="center">
+  <a href="docs/screenshots/fleet.png"><img src="docs/screenshots/fleet.png" width="32%" alt="Fleet overview showing four computers online, agent quotas and a failed backup on Home Server"></a>
+  <a href="docs/screenshots/compare.png"><img src="docs/screenshots/compare.png" width="32%" alt="Three remote computers ranked by ping time in the Insights tab"></a>
+  <a href="docs/screenshots/trends.png"><img src="docs/screenshots/trends.png" width="32%" alt="Six hours of ping and jitter on Home Server with one check selected"></a>
+</p>
+
 ## Highlights
 
 - Alerts and a home-screen widget (1.18): with Alerts on in Settings the app checks the feed about every 15 minutes while closed (Android picks the moment) and notifies you when a computer has a new problem, or when one that is normally always on goes offline; a laptop that sleeps never alerts for being away, numbers moving inside a problem do not repeat it, and the notification goes away by itself once the computer is well. The widget shows how many computers are online and which need attention, and says so when its figures are old. Since 1.18.1 it uses the room it is given: every computer by name with a dot for its state, what each agent has left, the latest events and the busiest computer, with more rows and columns as you make it larger

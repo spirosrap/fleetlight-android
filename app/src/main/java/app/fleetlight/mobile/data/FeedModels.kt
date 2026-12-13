@@ -142,6 +142,7 @@ data class FleetHost(
     val topProcess: String? = null,
     val failedUnitCount: Int? = null,
     val failedUnits: List<String> = emptyList(),
+    val scheduledJobs: List<ScheduledJob> = emptyList(),
     val presence: HostPresence? = null,
     val pressure: List<PressureRow> = emptyList(),
     val storage: List<StorageVolume> = emptyList(),

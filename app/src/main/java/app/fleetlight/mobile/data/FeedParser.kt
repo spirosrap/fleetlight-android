@@ -159,6 +159,7 @@ class FeedParser(
             topProcess = value.string("topProcess"),
             failedUnitCount = value.int("failedUnitCount")?.takeIf { it >= 0 },
             failedUnits = value.stringArray("failedUnits"),
+            scheduledJobs = value.array("scheduledJobs").mapNotNull(::parseScheduledJob),
             presence = value.obj("presence")?.let(::parsePresence),
             pressure = value.array("pressure").mapNotNull(::parsePressure),
             storage = value.array("storage").mapNotNull(::parseVolume),
@@ -306,6 +307,32 @@ private fun parseProgram(element: JsonElement): ProgramUse? {
         percent = percent,
         bytes = bytes,
         count = value.int("count")?.takeIf { it > 0 } ?: 1,
+    )
+}
+
+private fun parseScheduledJob(element: JsonElement): ScheduledJob? {
+    val item = element as? JsonObject ?: return null
+    val id = item.string("id") ?: return null
+    val quiet = item.bool("quiet") == true
+    val scheduled = item.bool("scheduled")
+    val lastResult = item.string("lastResult")
+    return ScheduledJob(
+        id = id,
+        name = item.string("name") ?: id,
+        state = item.string("state") ?: lastResult ?: "unknown",
+        lastResult = lastResult,
+        custom = item.bool("custom"),
+        scheduled = scheduled,
+        quiet = quiet,
+        alerting = !quiet && scheduled != false && item.bool("alerting") == true,
+        runningLong = item.bool("runningLong") == true,
+        schedule = item.string("schedule"),
+        detail = item.string("detail"),
+        reason = item.string("reason"),
+        lastRunAt = item.instant("lastRunAt"),
+        nextRunAt = item.instant("nextRunAt")?.takeUnless { scheduled == false },
+        lastSuccessAt = item.instant("lastSuccessAt"),
+        failuresInARow = item.int("failuresInARow")?.takeIf { it > 0 },
     )
 }
 

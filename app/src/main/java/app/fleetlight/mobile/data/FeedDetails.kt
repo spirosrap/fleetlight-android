@@ -2,6 +2,26 @@ package app.fleetlight.mobile.data
 
 import java.time.Instant
 
+/** A timer or scheduled agent observed on one host. Separate from update operations in progress. */
+data class ScheduledJob(
+    val id: String,
+    val name: String,
+    val state: String = "unknown",
+    val lastResult: String? = null,
+    val custom: Boolean? = null,
+    val scheduled: Boolean? = null,
+    val alerting: Boolean = false,
+    val quiet: Boolean = false,
+    val runningLong: Boolean = false,
+    val schedule: String? = null,
+    val detail: String? = null,
+    val reason: String? = null,
+    val lastRunAt: Instant? = null,
+    val nextRunAt: Instant? = null,
+    val lastSuccessAt: Instant? = null,
+    val failuresInARow: Int? = null,
+)
+
 /**
  * What an observer shows beyond a machine's state: who is using it, what it is busy with, what is installed.
  * Every part is optional in the feed, so an older observer simply leaves these empty.

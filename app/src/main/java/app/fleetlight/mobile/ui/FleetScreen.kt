@@ -829,6 +829,9 @@ internal fun HostDetail(
                 }
             }
         }
+        if (host.scheduledJobs.isNotEmpty()) {
+            ScheduledJobsSection(host.id, host.scheduledJobs, chosenObserverName)
+        }
         val connectivity = buildList {
             host.pingMs?.let { add(Triple("Ping", "${it.roundToInt()} ms", null)) }
             host.jitterMs?.let { add(Triple("Jitter", "${formatDecimal(it)} ms", null)) }
